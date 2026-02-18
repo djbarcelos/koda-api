@@ -8,8 +8,6 @@ import (
 	"sync"
 )
 
-// responseRecorder intercepta a resposta do backend: grava status e corpo em buffer.
-// Só repassa ao cliente quando Commit() é chamado (permite retry em 502).
 type responseRecorder struct {
 	http.ResponseWriter
 	statusCode int
@@ -45,7 +43,6 @@ func (r *responseRecorder) Write(b []byte) (int, error) {
 	return r.body.Write(b)
 }
 
-// Commit envia status, headers e corpo para o ResponseWriter real.
 func (r *responseRecorder) Commit() {
 	if r.committed {
 		return
@@ -60,7 +57,6 @@ func (r *responseRecorder) Commit() {
 	r.ResponseWriter.Write(r.body.Bytes())
 }
 
-// StatusCode retorna o status gravado (ex.: 502 quando o backend falhou).
 func (r *responseRecorder) StatusCode() int {
 	if r.statusCode == 0 {
 		return http.StatusOK
@@ -68,10 +64,17 @@ func (r *responseRecorder) StatusCode() int {
 	return r.statusCode
 }
 
+type ServiceAuth struct {
+	Type       string
+	Token      string
+	HeaderName string
+}
+
 type Proxy struct {
-	transport *http.Transport
-	proxies   map[string]*httputil.ReverseProxy
-	mu        sync.RWMutex
+	transport   *http.Transport
+	proxies     map[string]*httputil.ReverseProxy
+	serviceAuth map[string]*ServiceAuth
+	mu          sync.RWMutex
 }
 
 func New() *Proxy {
@@ -80,7 +83,8 @@ func New() *Proxy {
 			MaxIdleConns:        200,
 			MaxIdleConnsPerHost: 100,
 		},
-		proxies: make(map[string]*httputil.ReverseProxy),
+		proxies:     make(map[string]*httputil.ReverseProxy),
+		serviceAuth: make(map[string]*ServiceAuth),
 	}
 }
 
@@ -115,7 +119,6 @@ func (p *Proxy) getProxy(target string) (*httputil.ReverseProxy, error) {
 	return newProxy, nil
 }
 
-// Forward com retry: se o backend responder 5xx (ex.: 502), tenta o próximo target.
 func (p *Proxy) Forward(lbTargets []string, lb *LoadBalancer, w http.ResponseWriter, r *http.Request) error {
 	tried := map[string]bool{}
 	for i := 0; i < len(lbTargets); i++ {
@@ -132,8 +135,23 @@ func (p *Proxy) Forward(lbTargets []string, lb *LoadBalancer, w http.ResponseWri
 			continue
 		}
 
+		req2 := r.Clone(r.Context())
+
+		p.mu.RLock()
+		if auth, ok := p.serviceAuth[target]; ok {
+			switch auth.Type {
+			case "Bearer":
+				req2.Header.Set("Authorization", "Bearer "+auth.Token)
+			case "Basic":
+				req2.Header.Set("Authorization", "Basic "+auth.Token)
+			case "ApiKey":
+				req2.Header.Set(auth.HeaderName, auth.Token)
+			}
+		}
+		p.mu.RUnlock()
+
 		rec := newResponseRecorder(w)
-		proxy.ServeHTTP(rec, r)
+		proxy.ServeHTTP(rec, req2)
 
 		if rec.StatusCode() >= 500 {
 			lb.MarkFail(target)
@@ -145,7 +163,6 @@ func (p *Proxy) Forward(lbTargets []string, lb *LoadBalancer, w http.ResponseWri
 		return nil
 	}
 
-	// Todos os targets falharam; envia última resposta de erro se houver
 	http.Error(w, "all services unavailable", http.StatusServiceUnavailable)
 	return nil
 }

@@ -38,3 +38,25 @@ func (r *Registry) GetTenant(apiKey string) *Tenant {
 	}
 	return nil
 }
+
+func (r *Registry) GetPublicTenant() *Tenant {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, t := range r.tenants {
+		if len(t.APIKeys) == 0 {
+			return t
+		}
+	}
+	return nil
+}
+
+func (r *Registry) GetRouteByPath(path string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, t := range r.tenants {
+		if targets, exists := t.Routes[path]; exists && len(targets) > 0 {
+			return targets
+		}
+	}
+	return nil
+}

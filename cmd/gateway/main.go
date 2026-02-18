@@ -30,23 +30,37 @@ func main() {
 		RateLimit: 50,
 	})
 
+	// 🔹 Tenant público (sem APIKeys) - rotas acessíveis sem autenticação
+	registry.AddTenant(&service.Tenant{
+		Name:      "Public",
+		APIKeys:   []string{}, // Array vazio = sem autenticação necessária
+		Routes:    map[string][]string{"/public": {"http://localhost:9001"}},
+		RateLimit: 200,
+	})
+
 	// 🔹 Informa o middleware sobre o registry
 	middleware.SetRegistry(registry)
 
 	// 🔹 Final Handler (proxy)
 	finalHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		// Pega tenant do context (setado pelo APIKeyAuth)
-		tenant, ok := req.Context().Value("tenant").(*service.Tenant)
-		if !ok {
-			http.Error(w, "tenant not found", http.StatusUnauthorized)
-			return
-		}
+		var targets []string
 
-		// Busca rota do tenant
-		targets, exists := tenant.Routes[req.URL.Path]
-		if !exists || len(targets) == 0 {
-			http.Error(w, "route not found", http.StatusNotFound)
-			return
+		// Tenta pegar tenant do context (setado pelo APIKeyAuth)
+		if tenant, ok := req.Context().Value("tenant").(*service.Tenant); ok && tenant != nil {
+			// Busca rota do tenant autenticado
+			var exists bool
+			targets, exists = tenant.Routes[req.URL.Path]
+			if !exists || len(targets) == 0 {
+				http.Error(w, "route not found", http.StatusNotFound)
+				return
+			}
+		} else {
+			// Se não há tenant, busca rota pública (sem autenticação)
+			targets = registry.GetRouteByPath(req.URL.Path)
+			if len(targets) == 0 {
+				http.Error(w, "route not found", http.StatusNotFound)
+				return
+			}
 		}
 
 		// Forward via Proxy + LoadBalancer

@@ -15,22 +15,33 @@ func SetRegistry(r *service.Registry) {
 
 func APIKeyAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		apiKey := r.Header.Get("X-API-Key")
 		if registry == nil {
 			http.Error(w, "registry not configured", http.StatusInternalServerError)
 			return
 		}
 
-		tenant := registry.GetTenant(apiKey)
-		if tenant == nil {
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
+		apiKey := r.Header.Get("X-API-Key")
+		var tenant *service.Tenant
+
+		if apiKey != "" {
+			// Tenta buscar tenant por APIKey
+			tenant = registry.GetTenant(apiKey)
+			if tenant == nil {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+		} else {
+			// Se não há APIKey, tenta buscar tenant público (sem APIKeys)
+			tenant = registry.GetPublicTenant()
+			// Se não houver tenant público, continua sem tenant (será tratado no handler)
 		}
 
-		// Adiciona tenant no context da requisição (opcional)
+		// Adiciona tenant no context da requisição (pode ser nil para rotas públicas)
 		ctx := r.Context()
-		ctx = context.WithValue(ctx, "tenant", tenant)
-		r = r.WithContext(ctx)
+		if tenant != nil {
+			ctx = context.WithValue(ctx, "tenant", tenant)
+			r = r.WithContext(ctx)
+		}
 
 		next.ServeHTTP(w, r)
 	})
