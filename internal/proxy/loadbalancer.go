@@ -7,8 +7,10 @@ import (
 )
 
 type target struct {
-	url     string
-	healthy bool
+	url          string
+	healthy      bool
+	failCount    int
+	lastFailTime time.Time
 }
 
 type LoadBalancer struct {
@@ -16,6 +18,10 @@ type LoadBalancer struct {
 	current int
 	mu      sync.Mutex
 	client  *http.Client
+
+	// Config CircuitBreaker
+	failThreshold int
+	resetTimeout  time.Duration
 }
 
 func NewLoadBalancer(urls []string) *LoadBalancer {
@@ -28,10 +34,10 @@ func NewLoadBalancer(urls []string) *LoadBalancer {
 	}
 
 	lb := &LoadBalancer{
-		targets: targets,
-		client: &http.Client{
-			Timeout: 2 * time.Second,
-		},
+		targets:       targets,
+		client:        &http.Client{Timeout: 2 * time.Second},
+		failThreshold: 3,                // 3 falhas consecutivas → desliga
+		resetTimeout:  10 * time.Second, // depois de 10s tenta reativar
 	}
 
 	go lb.healthCheck()
@@ -65,17 +71,52 @@ func (lb *LoadBalancer) Next() string {
 	return ""
 }
 
+func (lb *LoadBalancer) MarkFail(url string) {
+	lb.mu.Lock()
+	defer lb.mu.Unlock()
+
+	for _, t := range lb.targets {
+		if t.url == url {
+			t.failCount++
+			t.lastFailTime = time.Now()
+			if t.failCount >= lb.failThreshold {
+				t.healthy = false
+			}
+		}
+	}
+}
+
+func (lb *LoadBalancer) MarkSuccess(url string) {
+	lb.mu.Lock()
+	defer lb.mu.Unlock()
+
+	for _, t := range lb.targets {
+		if t.url == url {
+			t.failCount = 0
+			t.healthy = true
+		}
+	}
+}
+
 func (lb *LoadBalancer) healthCheck() {
 	ticker := time.NewTicker(5 * time.Second)
 
 	for range ticker.C {
 		lb.mu.Lock()
 		for _, t := range lb.targets {
+			if !t.healthy && time.Since(t.lastFailTime) > lb.resetTimeout {
+				t.healthy = true
+				t.failCount = 0
+			}
+
 			resp, err := lb.client.Get(t.url)
 			if err != nil || resp.StatusCode >= 500 {
 				t.healthy = false
+				t.failCount++
+				t.lastFailTime = time.Now()
 			} else {
 				t.healthy = true
+				t.failCount = 0
 			}
 		}
 		lb.mu.Unlock()

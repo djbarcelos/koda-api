@@ -11,14 +11,11 @@ func Logging() Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 
+			log.Printf("Incoming request: %s %s", r.Method, r.URL.Path)
+
 			next.ServeHTTP(w, r)
 
-			log.Printf(
-				"method=%s path=%s duration=%s",
-				r.Method,
-				r.URL.Path,
-				time.Since(start),
-			)
+			log.Printf("Completed in %v", time.Since(start))
 		})
 	}
 }
