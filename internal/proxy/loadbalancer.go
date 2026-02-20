@@ -19,7 +19,6 @@ type LoadBalancer struct {
 	mu      sync.Mutex
 	client  *http.Client
 
-	// Config CircuitBreaker
 	failThreshold int
 	resetTimeout  time.Duration
 }

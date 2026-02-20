@@ -24,19 +24,15 @@ func APIKeyAuth(next http.Handler) http.Handler {
 		var tenant *service.Tenant
 
 		if apiKey != "" {
-			// Tenta buscar tenant por APIKey
 			tenant = registry.GetTenant(apiKey)
 			if tenant == nil {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
 		} else {
-			// Se não há APIKey, tenta buscar tenant público (sem APIKeys)
 			tenant = registry.GetPublicTenant()
-			// Se não houver tenant público, continua sem tenant (será tratado no handler)
 		}
 
-		// Adiciona tenant no context da requisição (pode ser nil para rotas públicas)
 		ctx := r.Context()
 		if tenant != nil {
 			ctx = context.WithValue(ctx, "tenant", tenant)

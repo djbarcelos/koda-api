@@ -1,0 +1,28 @@
+{
+  "tenants": [
+    {
+      "name": "ClienteA",
+      "api_keys": ["123456"],
+      "routes": {
+        "/payments": ["http://localhost:9001"]
+      },
+      "rate_limit": 10
+    },
+    {
+      "name": "ClienteB",
+      "api_keys": ["abcdef"],
+      "routes": {
+        "/orders": ["http://localhost:9002"]
+      },
+      "rate_limit": 20
+    },
+    {
+      "name": "Public",
+      "api_keys": [],
+      "routes": {
+        "/public": ["http://localhost:9002"]
+      },
+      "rate_limit": 20
+    }
+  ]
+}
